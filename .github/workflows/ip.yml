@@ -1,73 +1,58 @@
 # ============================================================
-# FOFA IP 抓取 —— CNB 云原生构建配置
-# 由仓库根目录 .cnb.yml 通过 include 引入
-# Python 脚本只生成文件；Git 同步/提交/推送统一由本工作流负责
+# FOFA IP 抓取 —— GitHub Actions 版
+# 存放位置：.github/workflows/ip.yml
+# 定时：每 50 分钟（GitHub cron 为 UTC，*/10 不受时区影响）
 # ============================================================
-main:
-  # 定时触发：每 10 分钟一次（CNB 定时任务最小间隔 5 分钟）
-  "crontab: */10 * * * *":
-    - name: fofa-ip-fetch
-      docker:
-        image: python:3.11
-      stages:
-        - name: 准备并同步远端
-          script: |
-            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
-            ci_prepare
-            ci_sync
+name: fofa-ip-fetch
 
-        - name: 安装依赖
-          script: |
-            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
-            ci_workspace
-            python -m pip install --upgrade pip
-            pip install requests
-            apt-get update && apt-get install -y ffmpeg
+on:
+  schedule:
+    - cron: "*/50 * * * *"
+  workflow_dispatch:
 
-        - name: 运行 fofa_fetch.py
-          script: |
-            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
-            ci_workspace
-            echo "=== Starting fofa_fetch.py ==="
-            python fofa_fetch.py
-            echo "=== Finished fofa_fetch.py ==="
+# 不加这段，git push 会报 403（默认 GITHUB_TOKEN 只读）
+permissions:
+  contents: write
 
-        - name: 提交并推送变更
-          script: |
-            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
-            ci_prepare
-            ci_commit_push "自动更新：计数、IP文件、IPTV.txt" 计数.txt ip/*.txt IPTV.txt
+# 防止上一轮没跑完又起一轮，两个任务同时改 计数.txt / ip/ 会冲突
+concurrency:
+  group: ip-fetch
+  cancel-in-progress: false
 
-  # 手动触发：分支详情页「抓取 FOFA IP」按钮
-  web_trigger_ip:
-    - name: fofa-ip-fetch-manual
-      docker:
-        image: python:3.11
-      stages:
-        - name: 准备并同步远端
-          script: |
-            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
-            ci_prepare
-            ci_sync
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
 
-        - name: 安装依赖
-          script: |
-            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
-            ci_workspace
-            python -m pip install --upgrade pip
-            pip install requests
-            apt-get update && apt-get install -y ffmpeg
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-        - name: 运行 fofa_fetch.py
-          script: |
-            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
-            ci_workspace
-            echo "=== Starting fofa_fetch.py (manual) ==="
-            python fofa_fetch.py
-            echo "=== Finished fofa_fetch.py ==="
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          ffprobe -version | head -n 1
 
-        - name: 提交并推送变更
-          script: |
-            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
-            ci_prepare
-            ci_commit_push "手动更新：计数、IP文件、IPTV.txt" 计数.txt ip/*.txt IPTV.txt
+      - name: 运行 fofa_fetch.py
+        run: |
+          echo "=== Starting fofa_fetch.py ==="
+          python fofa_fetch.py
+          echo "=== Finished fofa_fetch.py ==="
+
+      - name: 提交并推送变更
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A .
+          if git diff --cached --quiet; then
+            echo "无变更，跳过提交"
+          else
+            git commit -m "自动更新：计数、IP文件、IPTV.txt"
+            git push
+          fi
