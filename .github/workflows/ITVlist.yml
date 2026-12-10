@@ -1,0 +1,71 @@
+# ============================================================
+# ITVlist 更新 —— CNB 云原生构建配置
+# 由仓库根目录 .cnb.yml 通过 include 引入
+# Python 脚本只生成 itvlist.txt；Git 同步/提交/推送统一由本工作流负责
+# ============================================================
+main:
+  # 定时触发：每天 09:00 和 21:00（CNB crontab 使用 Asia/Shanghai 时区）
+  "crontab: 0 9,21 * * *":
+    - name: run-itvlist
+      docker:
+        image: python:3.11
+      stages:
+        - name: 准备并同步远端
+          script: |
+            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
+            ci_prepare
+            ci_sync
+
+        - name: 安装依赖
+          script: |
+            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
+            ci_workspace
+            python -m pip install --upgrade pip
+            pip install aiohttp requests
+
+        - name: 运行 ITVlist.py
+          script: |
+            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
+            ci_workspace
+            echo "=== Starting ITVlist.py ==="
+            python ITVlist.py
+            echo "=== Finished ITVlist.py ==="
+
+        - name: 提交并推送结果
+          script: |
+            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
+            ci_prepare
+            ci_commit_push "自动更新：itvlist.txt" itvlist.txt
+
+  # 手动触发：分支详情页「更新 ITVlist」按钮
+  web_trigger_itvlist:
+    - name: run-itvlist-manual
+      docker:
+        image: python:3.11
+      stages:
+        - name: 准备并同步远端
+          script: |
+            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
+            ci_prepare
+            ci_sync
+
+        - name: 安装依赖
+          script: |
+            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
+            ci_workspace
+            python -m pip install --upgrade pip
+            pip install aiohttp requests
+
+        - name: 运行 ITVlist.py
+          script: |
+            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
+            ci_workspace
+            echo "=== Starting ITVlist.py (manual) ==="
+            python ITVlist.py
+            echo "=== Finished ITVlist.py ==="
+
+        - name: 提交并推送结果
+          script: |
+            . "${CNB_BUILD_WORKSPACE:-/workspace}/.cnb/ci.sh"
+            ci_prepare
+            ci_commit_push "手动更新：itvlist.txt" itvlist.txt
